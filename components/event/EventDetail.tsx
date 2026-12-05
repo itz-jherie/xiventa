@@ -146,7 +146,7 @@ export function EventDetail({ event, more, place }: Props) {
   const joinRef = useRef<HTMLDivElement>(null);
 
   const address = event.address ?? `${event.venueName}, ${event.neighborhood}`;
-  const hostHref = `/hosts/${slugify(event.hostName)}`;
+  const hostHref = event.live ? `/hosts/${event.live.hostId}` : `/hosts/${slugify(event.hostName)}`;
   const initials = event.hostInitials ?? event.hostName.split(" ").map((w) => w[0]).join("").slice(0, 2).toUpperCase();
   const hostMeta = event.isListing ? "Instagram connected · @southcircle" : event.hostMeta ?? "Verified organizer";
   const [day] = (event.timeRangeLabel ?? event.dateLabel).split(",");

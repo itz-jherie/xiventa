@@ -6,11 +6,14 @@ import { useState } from "react";
 import { initialsOf, useSession } from "@/lib/session";
 import { OfflineBanner } from "@/components/pwa/OfflineBanner";
 import { CityPicker } from "@/components/shared/CityPicker";
+import { useWhere, whereLabel, type Where } from "@/lib/where";
 import { useToast } from "@/components/shared/Sheet";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { img, pickEvents, pickPlaces } from "@/data";
+import { loadEvents, loadHome, loadPlaces } from "@/lib/live";
+import { useLive } from "@/lib/useLive";
 import { MobileTabBar } from "@/components/mobile/MobileTabBar";
 import { FeaturedEventCard, ListEventCard } from "@/components/mobile/AppEventCards";
 import { EventCard } from "@/components/web/EventCard";
@@ -81,33 +84,51 @@ export default function AppHomePage() {
   const session = useSession();
   const isGuest = session === null || session?.status === "guest";
   const settings = useSettings();
-  const side = session?.side ?? "Mainland";
-  // AM11 Home / Guest (453:40092) shows "All of Lagos" and a Sign in button (rule 1: guests can browse).
+  // Where: the location picked at the top (lib/where.ts), else the account's home side, else All of Lagos
+  // (AM11 Home / Guest, 453:40092: guests see "All of Lagos" and a Sign in button, rule 1).
+  const where = useWhere();
+  const loc: Where = where ?? (session?.side ? { side: session.side } : {});
+  const side = loc.side;
+  const area = loc.area;
   const unread = !isGuest && settings.ready && !settings.notificationsSeen;
-  const areaLabel = isGuest && !session?.side ? "All of Lagos" : side;
+  const areaLabel = whereLabel(loc);
   const [cityOpen, setCityOpen] = useState(false);
   const { show: toast, node: toastNode } = useToast();
   const [chip, setChip] = useState("All");
   const [query, setQuery] = useState("");
 
-  const featured = pickEvents(["the-backyard-party", "picnic-in-the-park", "games-night"]);
-  const nightlife = pickEvents(["saturn-saturday", "abnormal-nightout", "hangover-friday", "friday-rush"]);
-  const tech = pickEvents(["connect-lagos", "emerging-leaders-forum", "define-your-brand"]);
-  const faith = pickEvents(["encounter-night", "sunday-worship-experience", "kingdom-conference"]);
-  const tonight = pickEvents(["friday-rush"]);
-  const weekend = pickEvents(["movie-night-under-the-stars", "sporty-sunday-viewing-party"]);
-  const free = pickEvents(["jersey-creek-picnic", "kids-wonderland-day", "ultimate-game-night"]);
-  const online = pickEvents(["album-listening-live", "midweek-prayer-online"]);
+  // Live data from the API (GET /v1/home, /v1/search). Sections the API has nothing for are hidden (rule 13);
+  // the Figma sample sections only show when the API is off or every call failed.
+  // Home loads the whole side and puts the chosen area first: one area alone is usually too thin.
+  const homeSide = side;
+  const liveHome = useLive(`home:${homeSide ?? "all"}`, () => loadHome(homeSide));
+  const liveEvents = useLive("events", () => loadEvents());
+  const livePlaces = useLive("places", () => loadPlaces());
+  const sample = !liveHome.enabled || Boolean(liveHome.error && liveEvents.error && livePlaces.error);
+  const areaFirst = <T,>(list: T[], areaOf: (x: T) => string | undefined) => (area ? [...list].sort((a, b) => Number(areaOf(b) === area) - Number(areaOf(a) === area)) : list);
+  const ev = areaFirst((liveEvents.data ?? []).filter((e) => !side || e.live?.side === side), (e) => e.live?.area);
+  const pl = areaFirst((livePlaces.data ?? []).filter((p) => !side || p.side === side), (p) => p.neighborhood);
 
-  const placesYoullLike = pickPlaces([["pulse-club", {}], ["cove-bar", {}], ["skyline-lounge", { imageUrl: img("92c79913") }]]);
-  const yourKind = pickPlaces(["art-twenty-one", "bogobiri-house", "hans-and-rene"]);
-  const placesToGo = pickPlaces(["azure-pool-club", "sandbar-beach-club", "terrace-21"]);
-  const nearYou = pickPlaces([
-    ["the-garden-lagos", { imageUrl: img("943ae751") }],
-    ["play-arena", { imageUrl: img("14177d62"), metaLabel: "Arcade · Lekki", distanceKm: 5, distanceLabel: "5 km away" }],
-    "strike-lanes",
-    "azure-pool-club",
-  ]);
+  const featured = sample ? pickEvents(["the-backyard-party", "picnic-in-the-park", "games-night"]) : areaFirst(liveHome.data?.featured ?? [], (e) => e.live?.area);
+  const nightlife = sample ? pickEvents(["saturn-saturday", "abnormal-nightout", "hangover-friday", "friday-rush"]) : ev.filter((e) => e.category === "nightlife");
+  const tech = sample ? pickEvents(["connect-lagos", "emerging-leaders-forum", "define-your-brand"]) : ev.filter((e) => e.category === "tech");
+  const faith = sample ? pickEvents(["encounter-night", "sunday-worship-experience", "kingdom-conference"]) : ev.filter((e) => e.category === "faith");
+  const tonight = sample ? pickEvents(["friday-rush"]) : ev.filter((e) => e.isTonight).slice(0, 3);
+  const weekend = sample ? pickEvents(["movie-night-under-the-stars", "sporty-sunday-viewing-party"]) : ev.filter((e) => e.isWeekend).slice(0, 3);
+  const free = sample ? pickEvents(["jersey-creek-picnic", "kids-wonderland-day", "ultimate-game-night"]) : ev.filter((e) => e.isFree);
+  const online = sample ? pickEvents(["album-listening-live", "midweek-prayer-online"]) : ev.filter((e) => e.format);
+
+  const placesYoullLike = sample ? pickPlaces([["pulse-club", {}], ["cove-bar", {}], ["skyline-lounge", { imageUrl: img("92c79913") }]]) : (liveHome.data?.popularPlaces ?? []);
+  const yourKind = sample ? pickPlaces(["art-twenty-one", "bogobiri-house", "hans-and-rene"]) : (liveHome.data?.yourKind ?? []);
+  const placesToGo = sample ? pickPlaces(["azure-pool-club", "sandbar-beach-club", "terrace-21"]) : pl.slice(0, 3);
+  const nearYou = sample
+    ? pickPlaces([
+        ["the-garden-lagos", { imageUrl: img("943ae751") }],
+        ["play-arena", { imageUrl: img("14177d62"), metaLabel: "Arcade · Lekki", distanceKm: 5, distanceLabel: "5 km away" }],
+        "strike-lanes",
+        "azure-pool-club",
+      ])
+    : pl;
 
   return (
     <div className="mx-auto min-h-screen w-full max-w-[390px] overflow-x-hidden bg-white pb-[108px] text-[#172B3A]">
@@ -197,34 +218,54 @@ export default function AppHomePage() {
         </Link>
       </div>
 
+      {featured.length > 0 && (
+        <>
       <SectionHeader title="Featured events" action={false} />
       <Track gap={14}>
         {featured.map((e) => (
           <FeaturedEventCard key={e.id} event={e} showVenue={e.slug === "games-night"} />
         ))}
       </Track>
+        </>
+      )}
 
       <p className="px-4 pt-7 text-[10px] uppercase leading-3 tracking-[0.04em] text-[#4D5E70]">Picked for your interests</p>
 
+      {nightlife.length > 0 && (
+        <>
       <SectionHeader title="Nightlife and parties" />
       <Track gap={12} bottom={20}>
         {nightlife.map((e) => <EventCard key={e.id} event={e} variant="compact" />)}
       </Track>
+        </>
+      )}
 
+      {placesYoullLike.length > 0 && (
+        <>
       <SectionHeader title="Places you'll like" />
       <Track gap={12}>
         {placesYoullLike.map((p) => <PlaceCard key={p.id} place={p} variant="compact" />)}
       </Track>
+        </>
+      )}
 
+      {tech.length > 0 && (
+        <>
       <SectionHeader title="Tech and business" />
       <Track gap={12} bottom={20}>
         {tech.map((e) => <EventCard key={e.id} event={e} variant="compact" />)}
       </Track>
+        </>
+      )}
 
+      {faith.length > 0 && (
+        <>
       <SectionHeader title="Faith and spirituality" />
       <Track gap={12} bottom={20}>
         {faith.map((e) => <EventCard key={e.id} event={e} variant="compact" />)}
       </Track>
+        </>
+      )}
 
       <div className="pl-2 pt-2">
         <Link href="/interests" className="inline-flex h-8 items-center gap-2 rounded-[8px] px-3 text-[13px] leading-4 text-[#C81E57]">
@@ -233,40 +274,68 @@ export default function AppHomePage() {
         </Link>
       </div>
 
-      <SectionHeader title="Your kind of place" action={false} reason="Because you went to Nok by Alara. Only you see this." />
+      {yourKind.length > 0 && (
+        <>
+      <SectionHeader title="Your kind of place" action={false} reason={sample ? "Because you went to Nok by Alara. Only you see this." : "Based on places you saved. Only you see this."} />
       <Track gap={12}>
         {yourKind.map((p) => <PlaceCard key={p.id} place={p} variant="compact" />)}
       </Track>
+        </>
+      )}
 
-      <SectionHeader title={isGuest && !session?.side ? "Tonight in Lagos" : `Tonight on the ${side}`} />
+      {tonight.length > 0 && (
+        <>
+      <SectionHeader title={side ? `Tonight on the ${side}` : "Tonight in Lagos"} />
       <div className="flex flex-col gap-3 px-4">
         {tonight.map((e) => <ListEventCard key={e.id} event={e} />)}
       </div>
+        </>
+      )}
 
+      {placesToGo.length > 0 && (
+        <>
       <SectionHeader title="Places to go" />
       <Track gap={12}>
         {placesToGo.map((p) => <PlaceCard key={p.id} place={p} variant="featured" />)}
       </Track>
+        </>
+      )}
 
-      <SectionHeader title={isGuest && !session?.side ? "This weekend in Lagos" : `This weekend on the ${side}`} />
+      {weekend.length > 0 && (
+        <>
+      <SectionHeader title={side ? `This weekend on the ${side}` : "This weekend in Lagos"} />
       <div className="flex flex-col gap-3 px-4">
         {weekend.map((e) => <ListEventCard key={e.id} event={e} showRepeatAndAge={false} />)}
       </div>
+        </>
+      )}
 
+      {free.length > 0 && (
+        <>
       <SectionHeader title="Free this week" />
       <Track gap={12} bottom={20}>
         {free.map((e) => <EventCard key={e.id} event={e} variant="compact" />)}
       </Track>
+        </>
+      )}
 
+      {online.length > 0 && (
+        <>
       <SectionHeader title="Online and hybrid" />
       <Track gap={12} bottom={20}>
         {online.map((e) => <EventCard key={e.id} event={e} variant="compact" />)}
       </Track>
+        </>
+      )}
 
+      {nearYou.length > 0 && (
+        <>
       <SectionHeader title="Places near you" />
       <Track gap={12}>
         {nearYou.map((p) => <PlaceCard key={p.id} place={p} variant="compact" />)}
       </Track>
+        </>
+      )}
 
       <MobileTabBar />
       <CityPicker open={cityOpen} onClose={() => setCityOpen(false)} toast={toast} />

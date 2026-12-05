@@ -8,6 +8,8 @@ import { WebFooter } from "@/components/web/WebFooter";
 import { EventCard } from "@/components/web/EventCard";
 import { Pagination } from "@/components/web/Pagination";
 import { Chip } from "@/components/shared/Chip";
+import { loadEvents } from "@/lib/live";
+import { useLive } from "@/lib/useLive";
 
 /** The twelve cards on PW02, in Figma order (Sunday Praise uses different flyer art on this frame). */
 const PW02_EVENTS = [
@@ -39,8 +41,11 @@ function EventsContent() {
   const format = params.get("format");
   const q = params.get("q")?.toLowerCase().trim();
 
+  // Live events from the API; the Figma sample list only shows when the API is off or fails.
+  const live = useLive("events", () => loadEvents());
+  const source = useMemo(() => live.data ?? (live.loading ? [] : pickEvents(PW02_EVENTS)), [live.data, live.loading]);
   const events = useMemo(() => {
-    return pickEvents(PW02_EVENTS).filter((e) => {
+    return source.filter((e) => {
       if (category && e.category !== category) return false;
       if (price === "free" && !e.isFree) return false;
       if (date === "weekend" && !e.isWeekend) return false;
@@ -49,7 +54,7 @@ function EventsContent() {
       if (q && ![e.title, e.hostName, e.venueLabel].some((s) => s.toLowerCase().includes(q))) return false;
       return true;
     });
-  }, [category, price, date, format, q]);
+  }, [source, category, price, date, format, q]);
 
   const filtered = Boolean(category || price || date || format || q);
 
@@ -61,7 +66,7 @@ function EventsContent() {
         <div className="flex flex-col gap-2">
           <h1 className="text-[28px] font-bold leading-[34px] tracking-[-0.02em] text-[#172B3A]">Events in Lagos</h1>
           <p className="text-[14px] leading-5 text-[#4D5E70]">
-            {filtered ? `${events.length} events match` : "248 events coming up"}
+            {live.loading ? "Loading events…" : filtered ? `${events.length} events match` : live.data ? `${live.data.length} events coming up` : "248 events coming up"}
           </p>
         </div>
 
@@ -82,10 +87,10 @@ function EventsContent() {
             ))}
           </div>
         ) : (
-          <p className="py-16 text-center text-[14px] leading-5 text-[#4D5E70]">No events match these filters yet.</p>
+          !live.loading && <p className="py-16 text-center text-[14px] leading-5 text-[#4D5E70]">No events match these filters yet.</p>
         )}
 
-        <Pagination summary={filtered ? `Showing ${events.length} of ${events.length}` : "Showing 1 to 12 of 248"} />
+        <Pagination summary={filtered || live.data ? `Showing ${events.length} of ${events.length}` : "Showing 1 to 12 of 248"} />
       </main>
 
       <WebFooter />

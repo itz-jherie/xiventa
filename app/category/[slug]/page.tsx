@@ -1,8 +1,10 @@
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
+import { connection } from "next/server";
 import { getAllCategories, getAllEvents, getAllPlaces } from "@/data";
 import { getCategoryCopy } from "@/data/categoryCopy";
 import { CategoryPage } from "@/components/category/CategoryPage";
+import { apiEnabled, loadEvents, loadPlaces } from "@/lib/live";
 
 export function generateStaticParams() {
   return getAllCategories().map((c) => ({ slug: c.slug }));
@@ -23,7 +25,10 @@ async function CategoryContent({ params }: { params: Promise<{ slug: string }> }
   const category = getAllCategories().find((c) => c.slug === slug);
   if (!category) notFound();
   const copy = getCategoryCopy(category.slug, category.name);
-  const events = getAllEvents().filter((e) => e.category === category.slug);
-  const places = getAllPlaces().filter((p) => copy.placeLabels.includes(p.categoryLabel));
+  if (apiEnabled) await connection(); // live data is read at request time
+  // Live events and places from the API when it is on; sample data if it is off or the call fails.
+  const [liveEvents, livePlaces] = apiEnabled ? await Promise.all([loadEvents().catch(() => null), loadPlaces().catch(() => null)]) : [null, null];
+  const events = (liveEvents ?? getAllEvents()).filter((e) => e.category === category.slug);
+  const places = (livePlaces ?? getAllPlaces()).filter((p) => copy.placeLabels.includes(p.categoryLabel));
   return <CategoryPage category={category} copy={copy} events={events} places={places} />;
 }

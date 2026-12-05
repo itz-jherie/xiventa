@@ -1,11 +1,15 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { NavigationIcon, SearchIcon } from "@/components/icons";
 import { Sheet, sheetPrimary } from "@/components/shared/Sheet";
+import { loadAreas } from "@/lib/live";
+import { useLive } from "@/lib/useLive";
 import { updateSession, useSession } from "@/lib/session";
+import { setWhere, useWhere } from "@/lib/where";
 
-const AREAS = {
+/** Used when the API is off or GET /v1/areas fails. */
+const AREAS: Record<"Island" | "Mainland", string[]> = {
   Island: ["Victoria Island", "Ikoyi", "Lekki", "Lagos Island", "Ajah"],
   Mainland: ["Yaba", "Ikeja", "Surulere", "Maryland", "Gbagada"],
 };
@@ -16,16 +20,31 @@ function Radio({ on }: { on: boolean }) {
 
 /**
  * PW19 City picker (310:17239, Abuja alert on 1069:67793): search, Use my location, cities (Abuja
- * coming soon with an alert), side of Lagos chips and areas. Saves the side to the session.
+ * coming soon with an alert), side of Lagos chips and areas (GET /v1/areas). Done saves the choice as the
+ * browsing location (lib/where.ts, works for guests); a signed in person's home side follows the side.
  */
 export function CityPicker({ open, onClose, toast }: { open: boolean; onClose: () => void; toast?: (m: string) => void }) {
   const session = useSession();
+  const where = useWhere();
+  const liveAreas = useLive("areas", () => loadAreas());
   const [picked, setSide] = useState<"All of Lagos" | "Island" | "Mainland" | null>(null);
-  const side = picked ?? session?.side ?? "All of Lagos";
+  const current = where ?? (session?.side ? { side: session.side } : {});
+  const side = picked ?? current.side ?? "All of Lagos";
   const [area, setArea] = useState<string>("all");
+  // Each time the sheet opens, start from the saved location.
+  useEffect(() => {
+    if (!open) return;
+    setSide(null);
+    setArea(current.area ?? "all");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+  const sideAreas = (s: "Island" | "Mainland") => {
+    const live = (liveAreas.data ?? []).filter((a) => a.side === s).map((a) => a.name);
+    return live.length ? live : AREAS[s];
+  };
   const [abuja, setAbuja] = useState(false);
   const [q, setQ] = useState("");
-  const areas = side === "All of Lagos" ? [] : AREAS[side].filter((a) => a.toLowerCase().includes(q.toLowerCase()));
+  const areas = side === "All of Lagos" ? [] : sideAreas(side).filter((a) => a.toLowerCase().includes(q.toLowerCase()));
   const label = "text-[11px] uppercase leading-4 tracking-[0.04em] text-[#68788A]";
   return (
     <Sheet
@@ -36,7 +55,9 @@ export function CityPicker({ open, onClose, toast }: { open: boolean; onClose: (
         <button
           type="button"
           onClick={() => {
-            if (side !== "All of Lagos") updateSession({ side });
+            setWhere(side === "All of Lagos" ? {} : { side, area: area !== "all" ? area : undefined });
+            // Only a signed in account has a home side to keep in step (guests stay guests).
+            if (side !== "All of Lagos" && session?.status === "signed-in") updateSession({ side });
             onClose();
             toast?.(`Showing ${area !== "all" ? area : side === "All of Lagos" ? "all of Lagos" : `the ${side}`}`);
           }}

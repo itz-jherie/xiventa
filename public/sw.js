@@ -22,7 +22,7 @@ const PRECACHE = [
   "/icons/apple-touch-icon.png",
 ];
 
-const NEVER_CACHE = [/^\/api\//, /^\/checkout/, /^\/pay/, /^\/account/, /^\/code/, /^\/signout/, /^\/dashboard/];
+const NEVER_CACHE = [/^\/xv\//, /^\/api\//, /^\/checkout/, /^\/pay/, /^\/account/, /^\/code/, /^\/signout/, /^\/dashboard/];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(SHELL).then((c) => c.addAll(PRECACHE)).then(() => self.skipWaiting()));

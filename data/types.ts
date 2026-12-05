@@ -91,6 +91,8 @@ export interface XiventaEvent {
   address?: string; // "Ozumba Mbadiwe Avenue, Victoria Island"
   tiers?: TicketTier[];
   goodToKnow?: GoodToKnowRow[];
+  /** Set on events that come from the Xiventa API (see lib/live.ts) */
+  live?: { id: string; hostId: string; eventDateId?: string; entryType: string; side?: "Island" | "Mainland"; area?: string; ticketTypes?: { id: string; name: string; priceKobo: number; available: number; maxPerOrder: number }[] };
 }
 
 export interface Place {
@@ -110,6 +112,8 @@ export interface Place {
   imageUrl: string;
   neighborhood: string;
   side: "Island" | "Mainland";
+  /** Set on places that come from the Xiventa API (see lib/live.ts) */
+  live?: { id: string; about?: string; address: string; phone?: string; instagram?: string; claimed: boolean; lat: number; lng: number };
 }
 
 export interface SpotlightStory {

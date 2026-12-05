@@ -10,7 +10,7 @@ import { useToast } from "@/components/shared/Sheet";
 import { DASH_EVENTS, TABLE_IDS, TAB_COUNTS, type DashTab } from "@/data/dashboard";
 import { fromFlyer, startDraft, updateDraft, type Format } from "@/lib/createDraft";
 import { naira, useHost } from "@/lib/hosting";
-import { completeCode, saveName, signInWithProvider, startSignIn, useSession } from "@/lib/session";
+import { emailSignInAvailable, providerSignInAvailable, saveName, sendCode, signInWithProvider, useSession, verifyCode } from "@/lib/session";
 import { Card, DashShell, Filters, H2, ImageDrop, LinkTabs, Notice, PageHead, StepRow, Status, Table, WField, btnLink, btnPrimary, btnSecondary, useActingWeb } from "./DashParts";
 import { evHref } from "./DashEvent";
 
@@ -326,18 +326,34 @@ export function DashSignIn() {
   const [fresh, setFresh] = useState(false);
   const signedIn = session?.status === "signed-in" && step !== "name";
 
-  const send = () => {
-    startSignIn(contact.trim());
-    setCode("");
-    setWrong(false);
-    setStep("code");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const send = async () => {
+    if (email && !emailSignInAvailable) return setError("Email sign in isn't available yet. Use your phone number.");
+    setBusy(true);
+    setError(null);
+    try {
+      await sendCode(contact.trim());
+      setCode("");
+      setWrong(false);
+      setStep("code");
+    } catch (e) {
+      const err = e as { status?: number; message?: string };
+      setError(err.status === 429 ? "Too many tries. Sign in pauses for 15 minutes." : err.message ?? "We couldn't send the code.");
+    } finally {
+      setBusy(false);
+    }
   };
-  const verify = () => {
-    if (code === "000000") {
+  const verify = async () => {
+    setBusy(true);
+    setError(null);
+    const r = await verifyCode(code);
+    setBusy(false);
+    if (!r.ok) {
       setWrong(true);
+      if (r.reason !== "wrong") setError(r.reason === "locked" ? "Too many wrong codes. Sign in pauses for 15 minutes." : r.message);
       return;
     }
-    const r = completeCode();
     if (r.returning) router.replace(next);
     else {
       setFresh(true);
@@ -362,8 +378,9 @@ export function DashSignIn() {
             <h1 className="text-[24px] font-bold leading-[30px] tracking-[-0.02em] text-[#172B3A]">Sign in to your host dashboard</h1>
             <p className="text-[14px] text-[#4D5E70]">{email ? "Enter your email and we'll send you a code." : "Use the same Xiventa account you use on the app."}</p>
             <WField label={email ? "Email" : "Phone number"} value={contact} onChange={setContact} />
-            <button type="button" disabled={email ? !/^\S+@\S+\.\S+$/.test(contact) : contact.replace(/\D/g, "").length < 10} onClick={send} className={`${btnPrimary} w-full`}>
-              Send code
+            {error && <p role="alert" className="text-[13px] text-[#C0231A]">{error}</p>}
+            <button type="button" disabled={busy || (email ? !/^\S+@\S+\.\S+$/.test(contact) : contact.replace(/\D/g, "").length < 10)} onClick={send} className={`${btnPrimary} w-full`}>
+              {busy ? "Sending code…" : "Send code"}
             </button>
             <div className="flex items-center gap-3 text-[12px] text-[#68788A]">
               <span className="h-px flex-1 bg-[#E9EDF1]" />
@@ -376,6 +393,7 @@ export function DashSignIn() {
                   key={p}
                   type="button"
                   onClick={() => {
+                    if (!providerSignInAvailable) return setError(`${p} sign in isn't available yet. Use your phone number.`);
                     signInWithProvider(p);
                     router.replace(next);
                   }}
@@ -418,8 +436,9 @@ export function DashSignIn() {
               }}
               className={`h-14 rounded-[12px] border px-4 text-center text-[24px] tracking-[0.5em] text-[#172B3A] focus:outline-none ${wrong ? "border-[#FA443A]" : "border-[#D5DCE3] focus:border-[#E22765]"}`}
             />
-            <button type="button" disabled={!wrong && code.length !== 6} onClick={wrong ? send : verify} className={`${btnPrimary} w-full`}>
-              {wrong ? "Send a new code" : "Verify and continue"}
+            {error && <p role="alert" className="text-[13px] text-[#C0231A]">{error}</p>}
+            <button type="button" disabled={busy || (!wrong && code.length !== 6)} onClick={wrong ? send : verify} className={`${btnPrimary} w-full`}>
+              {busy ? "Checking…" : wrong ? "Send a new code" : "Verify and continue"}
             </button>
             <button type="button" onClick={() => setStep("start")} className={`${btnSecondary} w-full`}>
               {email ? "Use a different email" : "Use a different number"}

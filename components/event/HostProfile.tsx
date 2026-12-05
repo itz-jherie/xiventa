@@ -103,7 +103,7 @@ export function HostProfile({ host }: { host: Host }) {
             {[
               [String(host.hosted), "events hosted"],
               [String(upcoming.length), "coming up"],
-              [`★ ${host.rating}`, `from ${host.ratings} ratings`],
+              ...(host.ratings > 0 ? [[`★ ${host.rating}`, `from ${host.ratings} ratings`]] : []),
             ].map(([v, l]) => (
               <div key={l} className="flex flex-col">
                 <span className="text-[17px] font-bold leading-[22px] tracking-[-0.01em] text-[#172B3A]">{v}</span>
@@ -154,9 +154,11 @@ export function HostProfile({ host }: { host: Host }) {
               <div className="flex flex-wrap gap-6 text-[17px] leading-[22px] tracking-[-0.01em] text-[#172B3A]">
                 <span>{host.hosted} events hosted</span>
                 <span>{upcoming.length} coming up</span>
-                <span>
-                  ★ {host.rating} from {host.ratings} ratings across 14 events
-                </span>
+                {host.ratings > 0 && (
+                  <span>
+                    ★ {host.rating} from {host.ratings} ratings across {host.hosted} events
+                  </span>
+                )}
               </div>
               {links}
             </div>

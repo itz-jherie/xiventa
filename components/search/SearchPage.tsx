@@ -5,6 +5,8 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { getAllCategories, pickEvents } from "@/data";
 import { addRecent, clearRecent, getRecent, search } from "@/lib/search";
+import { loadEvents, loadSearch } from "@/lib/live";
+import { useLive } from "@/lib/useLive";
 import { ArrowLeftIcon, ChevronDownIcon, ChevronRightIcon, FilterIcon, GridIcon, SearchIcon } from "@/components/icons";
 import { TopNav } from "@/components/web/TopNav";
 import { WebFooter } from "@/components/web/WebFooter";
@@ -59,8 +61,19 @@ export function SearchPage() {
   const recentList = useMemo(() => JSON.parse(recent) as string[], [recent, version]); // eslint-disable-line react-hooks/exhaustive-deps
   const { show: toast, node: toastNode } = useToast();
   const inputRef = useRef<HTMLInputElement>(null);
-  const r = useMemo(() => (q ? search(q) : null), [q]);
-  const popular = useMemo(() => pickEvents(["abnormal-nightout", "jersey-creek-picnic", "afrobeats-live-session", "lekki-food-market"]), []);
+  // Live results from GET /v1/search; the sample search only runs when the API is off or the call failed.
+  const liveR = useLive(q ? `search:${q}` : null, () => loadSearch(q));
+  const livePopular = useLive("events", () => loadEvents());
+  const r = useMemo(() => {
+    if (!q) return null;
+    if (liveR.data) return { ...liveR.data, hosts: [] };
+    if (liveR.enabled && !liveR.error) return { events: [], places: [], hosts: [] };
+    return search(q);
+  }, [q, liveR.data, liveR.enabled, liveR.error]);
+  const popular = useMemo(
+    () => livePopular.data?.slice(0, 4) ?? pickEvents(["abnormal-nightout", "jersey-creek-picnic", "afrobeats-live-session", "lekki-food-market"]),
+    [livePopular.data],
+  );
 
   useEffect(() => {
     if (!q) inputRef.current?.focus();

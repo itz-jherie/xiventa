@@ -16,6 +16,8 @@ import { CategoryTile } from "@/components/web/CategoryTile";
 import { SectionHeader } from "@/components/web/SectionHeader";
 import { Chip } from "@/components/shared/Chip";
 import { MapPinIcon, SearchIcon } from "@/components/icons";
+import { loadEvents, loadHome } from "@/lib/live";
+import { useLive } from "@/lib/useLive";
 
 const QUICK_FILTERS = [
   { label: "Tonight", href: "/events?date=tonight" },
@@ -36,13 +38,22 @@ export default function HomePage() {
 
   const categories = getAllCategories();
   const spotlightStories = getSpotlightStories();
-  const weekendEvents = pickEvents(["abnormal-nightout", "jersey-creek-picnic", "afrobeats-live-session", "lekki-food-market"]);
-  const freeEvents = pickEvents(["jersey-creek-picnic", "define-your-brand", "sunday-praise-gathering", "sunrise-yoga-by-the-water"]);
-  const places = pickPlaces([
-    ["skyline-lounge", { imageUrl: img("dcd2cb3c") }],
-    ["the-garden-lagos", { imageUrl: img("77336b6d") }],
-    ["lagoon-park", { imageUrl: img("9fd92999") }],
-  ]);
+  // Live data from the API (GET /v1/home, /v1/search); sample data only when the API is off or failed.
+  const liveHome = useLive("home:all", () => loadHome());
+  const liveEvents = useLive("events", () => loadEvents());
+  const sample = !liveHome.enabled || Boolean(liveHome.error && liveEvents.error);
+  const ev = liveEvents.data ?? [];
+  const liveWeekend = ev.filter((e) => e.isWeekend);
+  const weekendTitle = sample || liveWeekend.length ? "This weekend" : "Coming up";
+  const weekendEvents = sample ? pickEvents(["abnormal-nightout", "jersey-creek-picnic", "afrobeats-live-session", "lekki-food-market"]) : (liveWeekend.length ? liveWeekend : ev).slice(0, 8);
+  const freeEvents = sample ? pickEvents(["jersey-creek-picnic", "define-your-brand", "sunday-praise-gathering", "sunrise-yoga-by-the-water"]) : ev.filter((e) => e.isFree).slice(0, 8);
+  const places = sample
+    ? pickPlaces([
+        ["skyline-lounge", { imageUrl: img("dcd2cb3c") }],
+        ["the-garden-lagos", { imageUrl: img("77336b6d") }],
+        ["lagoon-park", { imageUrl: img("9fd92999") }],
+      ])
+    : (liveHome.data?.popularPlaces ?? []).slice(0, 3);
 
   const handleHeroSearch = (e: React.FormEvent) => {
     e.preventDefault();
@@ -116,14 +127,16 @@ export default function HomePage() {
           </div>
         </section>
 
+        {weekendEvents.length > 0 && (
         <section className="flex flex-col gap-5">
-          <SectionHeader title="This weekend" subtitle="Fri 24 to Sun 26 Oct" action={{ label: "See all", href: "/events?date=weekend" }} />
+          <SectionHeader title={weekendTitle} subtitle={sample ? "Fri 24 to Sun 26 Oct" : undefined} action={{ label: "See all", href: weekendTitle === "This weekend" ? "/events?date=weekend" : "/events" }} />
           <div className="flex gap-6 overflow-x-auto overflow-y-hidden no-scrollbar" style={{ scrollbarWidth: "none" }}>
             {weekendEvents.map((event) => (
               <EventCard key={event.id} event={event} />
             ))}
           </div>
         </section>
+        )}
 
         <section className="flex flex-col gap-5">
           <SectionHeader
@@ -138,23 +151,27 @@ export default function HomePage() {
           </div>
         </section>
 
+        {places.length > 0 && (
         <section className="flex flex-col gap-5">
-          <SectionHeader title="Places to go" subtitle="Open now near Victoria Island" action={{ label: "See all", href: "/places" }} />
+          <SectionHeader title="Places to go" subtitle={sample ? "Open now near Victoria Island" : "Popular in Lagos"} action={{ label: "See all", href: "/places" }} />
           <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
             {places.map((place) => (
               <PlaceCard key={place.id} place={place} />
             ))}
           </div>
         </section>
+        )}
 
+        {freeEvents.length > 0 && (
         <section className="flex flex-col gap-5">
-          <SectionHeader title="Free this week" action={{ label: "See all", href: "/events?price=free" }} />
+          <SectionHeader title={sample ? "Free this week" : "Free events"} action={{ label: "See all", href: "/events?price=free" }} />
           <div className="flex gap-6 overflow-x-auto overflow-y-hidden no-scrollbar" style={{ scrollbarWidth: "none" }}>
             {freeEvents.map((event) => (
               <EventCard key={event.id} event={event} />
             ))}
           </div>
         </section>
+        )}
 
         <section className="flex flex-col gap-8 rounded-3xl bg-[#172B3A] p-10 md:flex-row md:items-center">
           <div className="flex flex-1 flex-col gap-2">
